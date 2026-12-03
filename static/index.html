@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Blanket Touchpad</title>
+  <style>
+    :root {
+      --bg: #090b10;
+      --surface: #121620;
+      --surface-2: #1a2030;
+      --border: #262e42;
+      --text: #e6ebf5;
+      --muted: #8a95ad;
+      --accent: #5b8cff;
+      --accent-glow: rgba(91, 140, 255, 0.25);
+      --good: #34d399;
+      --bad: #f87171;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      padding: env(safe-area-inset-top) 10px env(safe-area-inset-bottom) 10px;
+      gap: 8px;
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 4px 2px 4px;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--bad);
+      transition: background 0.2s;
+    }
+    .dot.ok { background: var(--good); box-shadow: 0 0 8px rgba(52, 211, 153, 0.6); }
+
+    .top-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 11px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .icon-btn.active {
+      background: var(--accent-glow);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    /* Settings drawer */
+    .drawer {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      gap: 10px;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .drawer.open { display: flex; }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .setting-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+
+    /* Keyboard panel */
+    .kbd-panel {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      flex-shrink: 0;
+    }
+    .kbd-panel.open { display: flex; }
+
+    .kbd-input-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .kbd-input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 15px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .kbd-input:focus { border-color: var(--accent); }
+
+    .quick-keys {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .quick-keys::-webkit-scrollbar { display: none; }
+
+    .qkey {
+      flex-shrink: 0;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .qkey:active { background: var(--accent); border-color: var(--accent); }
+
+    /* Touchpad */
+    .pad-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 160px;
+      background:
+        radial-gradient(circle at 1px 1px, rgba(255,255,255,0.05) 1px, transparent 0) 0 0 / 22px 22px,
+        var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      touch-action: none;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pad-wrap.dragging {
+      border-color: var(--accent);
+      box-shadow: inset 0 0 24px var(--accent-glow);
+    }
+
+    .pad-hint {
+      text-align: center;
+      color: rgba(138, 149, 173, 0.38);
+      font-size: 12px;
+      line-height: 1.6;
+      pointer-events: none;
+      padding: 0 20px;
+    }
+
+    .ripple {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      margin-left: -14px;
+      margin-top: -14px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      pointer-events: none;
+      animation: rippleOut 0.35s ease-out forwards;
+    }
+    @keyframes rippleOut {
+      from { transform: scale(0.5); opacity: 0.9; }
+      to { transform: scale(2.1); opacity: 0; }
+    }
+
+    /* Mouse buttons */
+    .mouse-btns {
+      display: grid;
+      grid-template-columns: 1fr 0.48fr 1fr;
+      gap: 8px;
+      height: 58px;
+      flex-shrink: 0;
+      margin-bottom: 4px;
+    }
+
+    .mbtn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      touch-action: none;
+    }
+    .mbtn:active, .mbtn.pressed {
+      background: var(--surface-2);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    /* PIN modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 11, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 320px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      text-align: center;
+    }
+    .modal h2 { margin: 0; font-size: 17px; }
+    .modal p { margin: 0; font-size: 13px; color: var(--muted); }
+    .modal input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      padding: 12px;
+      font-size: 20px;
+      text-align: center;
+      letter-spacing: 6px;
+      outline: none;
+    }
+    .modal button {
+      background: var(--accent);
+      border: none;
+      border-radius: 10px;
+      color: #fff;
+      padding: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <button class="status-pill" id="statusBtn" type="button">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Connecting…</span>
+      </button>
+      <div class="top-actions">
+        <button class="icon-btn" id="dragLockBtn" type="button" title="Toggle drag lock">Drag</button>
+        <button class="icon-btn" id="kbdToggleBtn" type="button">Keyboard</button>
+        <button class="icon-btn" id="settingsBtn" type="button">⚙</button>
+      </div>
+    </div>
+
+    <div class="drawer" id="settingsDrawer">
+      <div class="setting-row">
+        <span>Cursor Speed (<span id="sensVal">1.8</span>x)</span>
+        <input type="range" id="sensRange" min="0.5" max="4.5" step="0.1" value="1.8" />
+      </div>
+      <div class="setting-row">
+        <span>Scroll Speed (<span id="scrollVal">1.0</span>x)</span>
+        <input type="range" id="scrollRange" min="0.4" max="3.0" step="0.1" value="1.0" />
+      </div>
+      <div class="setting-row">
+        <span>Natural Scroll (Invert)</span>
+        <input type="checkbox" id="invertScroll" />
+      </div>
+    </div>
+
+    <div class="kbd-panel" id="kbdPanel">
+      <div class="kbd-input-row">
+        <input class="kbd-input" id="kbdInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Type here to send to laptop…" />
+        <button class="qkey" id="clearKbdBtn" type="button">Clear</button>
+      </div>
+      <div class="quick-keys">
+        <button class="qkey" data-key="Escape">Esc</button>
+        <button class="qkey" data-key="Tab">Tab</button>
+        <button class="qkey" data-key="Enter">Enter</button>
+        <button class="qkey" data-key="Backspace">⌫</button>
+        <button class="qkey" data-key="Meta">Win</button>
+        <button class="qkey" data-key="Tab" data-mods="Alt">Alt+Tab</button>
+        <button class="qkey" data-key="ArrowLeft">←</button>
+        <button class="qkey" data-key="ArrowUp">↑</button>
+        <button class="qkey" data-key="ArrowDown">↓</button>
+        <button class="qkey" data-key="ArrowRight">→</button>
+        <button class="qkey" data-key="VolumeDown">Vol −</button>
+        <button class="qkey" data-key="MediaPlayPause">⏯</button>
+        <button class="qkey" data-key="VolumeUp">Vol +</button>
+        <button class="qkey" data-key="VolumeMute">Mute</button>
+      </div>
+    </div>
+
+    <div class="pad-wrap" id="pad">
+      <div class="pad-hint">
+        1 finger: Move &amp; Tap to Click<br />
+        Double-tap &amp; hold: Drag<br />
+        2 fingers: Scroll &amp; Tap to Right-Click
+      </div>
+    </div>
+
+    <div class="mouse-btns">
+      <button class="mbtn" id="btnLeft" type="button">Left</button>
+      <button class="mbtn" id="btnMiddle" type="button">Mid</button>
+      <button class="mbtn" id="btnRight" type="button">Right</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="pinModal">
+    <div class="modal">
+      <h2>Enter PIN</h2>
+      <p>Check the terminal on your laptop for the 4-digit PIN.</p>
+      <input type="tel" id="pinInput" maxlength="6" placeholder="0000" />
+      <button id="pinSubmit" type="button">Connect</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const qs = new URLSearchParams(window.location.search);
+      let pin = qs.get("pin") || sessionStorage.getItem("bt_pin") || "";
+      if (qs.get("pin")) sessionStorage.setItem("bt_pin", pin);
+
+      // Settings
+      let sensitivity = parseFloat(localStorage.getItem("bt_sens") || "1.8");
+      let scrollSpeed = parseFloat(localStorage.getItem("bt_scroll") || "1.0");
+      let invertScroll = localStorage.getItem("bt_invert") === "1";
+
+      const sensRange = document.getElementById("sensRange");
+      const sensVal = document.getElementById("sensVal");
+      const scrollRange = document.getElementById("scrollRange");
+      const scrollVal = document.getElementById("scrollVal");
+      const invertEl = document.getElementById("invertScroll");
+
+      sensRange.value = sensitivity;
+      sensVal.textContent = sensitivity.toFixed(1);
+      scrollRange.value = scrollSpeed;
+      scrollVal.textContent = scrollSpeed.toFixed(1);
+      invertEl.checked = invertScroll;
+
+      sensRange.addEventListener("input", () => {
+        sensitivity = parseFloat(sensRange.value);
+        sensVal.textContent = sensitivity.toFixed(1);
+        localStorage.setItem("bt_sens", sensitivity);
+      });
+      scrollRange.addEventListener("input", () => {
+        scrollSpeed = parseFloat(scrollRange.value);
+        scrollVal.textContent = scrollSpeed.toFixed(1);
+        localStorage.setItem("bt_scroll", scrollSpeed);
+      });
+      invertEl.addEventListener("change", () => {
+        invertScroll = invertEl.checked;
+        localStorage.setItem("bt_invert", invertScroll ? "1" : "0");
+      });
+
+      // WebSocket connection
+      const statusDot = document.getElementById("statusDot");
+      const statusText = document.getElementById("statusText");
+      const pinModal = document.getElementById("pinModal");
+      const pinInput = document.getElementById("pinInput");
+
+      let ws = null;
+      let reconnectTimer = null;
+
+      function setStatus(ok, text) {
+        statusDot.classList.toggle("ok", ok);
+        statusText.textContent = text;
+      }
+
+      function send(obj) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify(obj));
+        }
+      }
+
+      function connect() {
+        clearTimeout(reconnectTimer);
+        if (ws) {
+          try { ws.close(); } catch (_) {}
+        }
+        setStatus(false, "Connecting…");
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        const url = `${proto}//${location.host}/ws?pin=${encodeURIComponent(pin)}`;
+        const sock = new WebSocket(url);
+        ws = sock;
+
+        sock.onopen = () => {
+          setStatus(true, "Connected");
+          pinModal.classList.remove("open");
+        };
+
+        sock.onclose = (ev) => {
+          setStatus(false, "Disconnected (tap)");
+          if (ev.code === 1006 || ev.code === 1008) {
+            // Possibly wrong PIN if never opened; check /health
+            fetch("/health")
+              .then((r) => r.json())
+              .then((info) => {
+                if (info.pinRequired && !pin) {
+                  pinModal.classList.add("open");
+                }
+              })
+              .catch(() => {});
+          }
+          reconnectTimer = setTimeout(connect, 2000);
+        };
+
+        sock.onerror = () => {
+          setStatus(false, "Connection error");
+        };
+      }
+
+      document.getElementById("statusBtn").addEventListener("click", connect);
+      document.getElementById("pinSubmit").addEventListener("click", () => {
+        pin = pinInput.value.trim();
+        sessionStorage.setItem("bt_pin", pin);
+        pinModal.classList.remove("open");
+        connect();
+      });
+
+      // UI toggles
+      const settingsDrawer = document.getElementById("settingsDrawer");
+      const settingsBtn = document.getElementById("settingsBtn");
+      settingsBtn.addEventListener("click", () => {
+        const open = settingsDrawer.classList.toggle("open");
+        settingsBtn.classList.toggle("active", open);
+      });
+
+      const kbdPanel = document.getElementById("kbdPanel");
+      const kbdToggleBtn = document.getElementById("kbdToggleBtn");
+      const kbdInput = document.getElementById("kbdInput");
+      kbdToggleBtn.addEventListener("click", () => {
+        const open = kbdPanel.classList.toggle("open");
+        kbdToggleBtn.classList.toggle("active", open);
+        if (open) kbdInput.focus();
+      });
+
+      // Drag lock
+      let dragLocked = false;
+      const dragLockBtn = document.getElementById("dragLockBtn");
+      const pad = document.getElementById("pad");
+
+      function setDragLock(active) {
+        dragLocked = active;
+        dragLockBtn.classList.toggle("active", active);
+        pad.classList.toggle("dragging", active);
+        send({ t: "click", btn: "left", act: active ? "down" : "up" });
+      }
+      dragLockBtn.addEventListener("click", () => setDragLock(!dragLocked));
+
+      // Ripple feedback
+      function showRipple(clientX, clientY) {
+        const rect = pad.getBoundingClientRect();
+        const el = document.createElement("div");
+        el.className = "ripple";
+        el.style.left = `${clientX - rect.left}px`;
+        el.style.top = `${clientY - rect.top}px`;
+        pad.appendChild(el);
+        setTimeout(() => el.remove(), 380);
+      }
+
+      // Touchpad gesture tracking
+      let mode = "idle"; // 'one', 'two'
+      let startTime = 0;
+      let lastTapTime = 0;
+      let doubleTapDragging = false;
+      let movedDist = 0;
+      let prev1 = null;
+      let prev2 = null;
+      let scrollAccX = 0;
+      let scrollAccY = 0;
+
+      function touchPos(t) {
+        return { x: t.clientX, y: t.clientY };
+      }
+
+      pad.addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        const n = e.touches.length;
+        const now = performance.now();
+
+        if (n === 1) {
+          mode = "one";
+          startTime = now;
+          movedDist = 0;
+          prev1 = touchPos(e.touches[0]);
+
+          // Double-tap and hold to drag
+          if (!dragLocked && now - lastTapTime < 260) {
+            doubleTapDragging = true;
+            pad.classList.add("dragging");
+            send({ t: "click", btn: "left", act: "down" });
+          }
+        } else if (n === 2) {
+          mode = "two";
+          startTime = now;
+          movedDist = 0;
+          prev1 = touchPos(e.touches[0]);
+          prev2 = touchPos(e.touches[1]);
+          scrollAccX = 0;
+          scrollAccY = 0;
+        }
+      }, { passive: false });
+
+      pad.addEventListener("touchmove", (e) => {
+        e.preventDefault();
+        if (mode === "one" && e.touches.length === 1 && prev1) {
+          const cur = touchPos(e.touches[0]);
+          const dx = cur.x - prev1.x;
+          const dy = cur.y - prev1.y;
+          prev1 = cur;
+          movedDist += Math.hypot(dx, dy);
+
+          // Subtle acceleration for fast swipes
+          const speed = Math.hypot(dx, dy);
+          const accel = 1 + Math.min(speed / 28, 1.4);
+          send({
+            t: "move",
+            dx: dx * sensitivity * accel,
+            dy: dy * sensitivity * accel,
+          });
+        } else if (mode === "two" && e.touches.length === 2 && prev1 && prev2) {
+          const c1 = touchPos(e.touches[0]);
+          const c2 = touchPos(e.touches[1]);
+          const avgDx = ((c1.x - prev1.x) + (c2.x - prev2.x)) / 2;
+          const avgDy = ((c1.y - prev1.y) + (c2.y - prev2.y)) / 2;
+          prev1 = c1;
+          prev2 = c2;
+          movedDist += Math.hypot(avgDx, avgDy);
+
+          const dir = invertScroll ? -1 : 1;
+          scrollAccX += avgDx * scrollSpeed * 3.5;
+          scrollAccY += avgDy * scrollSpeed * 3.5 * dir;
+
+          const sx = Math.trunc(scrollAccX);
+          const sy = Math.trunc(scrollAccY);
+          if (Math.abs(sx) >= 8 || Math.abs(sy) >= 8) {
+            scrollAccX -= sx;
+            scrollAccY -= sy;
+            send({ t: "scroll", dx: sx, dy: sy });
+          }
+        }
+      }, { passive: false });
+
+      pad.addEventListener("touchend", (e) => {
+        e.preventDefault();
+        const now = performance.now();
+        const elapsed = now - startTime;
+
+        if (doubleTapDragging && e.touches.length === 0) {
+          doubleTapDragging = false;
+          pad.classList.remove("dragging");
+          send({ t: "click", btn: "left", act: "up" });
+          mode = "idle";
+          return;
+        }
+
+        if (e.touches.length === 0) {
+          if (mode === "one" && elapsed < 220 && movedDist < 10) {
+            send({ t: "click", btn: "left", act: "click" });
+            if (prev1) showRipple(prev1.x, prev1.y);
+            lastTapTime = now;
+          } else if (mode === "two" && elapsed < 260 && movedDist < 14) {
+            send({ t: "click", btn: "right", act: "click" });
+            if (prev1) showRipple(prev1.x, prev1.y);
+          }
+          mode = "idle";
+          prev1 = null;
+          prev2 = null;
+        } else if (e.touches.length === 1 && mode === "two") {
+          mode = "one";
+          prev1 = touchPos(e.touches[0]);
+          prev2 = null;
+        }
+      }, { passive: false });
+
+      pad.addEventListener("touchcancel", () => {
+        if (doubleTapDragging) {
+          doubleTapDragging = false;
+          pad.classList.remove("dragging");
+          send({ t: "click", btn: "left", act: "up" });
+        }
+        mode = "idle";
+      });
+
+      // Physical mouse buttons (support hold for dragging)
+      function bindMouseButton(el, btnName) {
+        el.addEventListener("touchstart", (e) => {
+          e.preventDefault();
+          el.classList.add("pressed");
+          send({ t: "click", btn: btnName, act: "down" });
+        }, { passive: false });
+        el.addEventListener("touchend", (e) => {
+          e.preventDefault();
+          el.classList.remove("pressed");
+          send({ t: "click", btn: btnName, act: "up" });
+        }, { passive: false });
+        el.addEventListener("touchcancel", () => {
+          el.classList.remove("pressed");
+          send({ t: "click", btn: btnName, act: "up" });
+        });
+      }
+
+      bindMouseButton(document.getElementById("btnLeft"), "left");
+      bindMouseButton(document.getElementById("btnMiddle"), "middle");
+      bindMouseButton(document.getElementById("btnRight"), "right");
+
+      // Keyboard input handling (works reliably with mobile IMEs)
+      let prevText = "";
+      kbdInput.addEventListener("input", () => {
+        const cur = kbdInput.value;
+        // Find common prefix
+        let i = 0;
+        while (i < prevText.length && i < cur.length && prevText[i] === cur[i]) {
+          i++;
+        }
+        const deleted = prevText.length - i;
+        const added = cur.slice(i);
+        for (let d = 0; d < deleted; d++) {
+          send({ t: "key", key: "Backspace" });
+        }
+        if (added) {
+          send({ t: "text", text: added });
+        }
+        prevText = cur;
+      });
+
+      kbdInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          send({ t: "key", key: "Enter" });
+          kbdInput.value = "";
+          prevText = "";
+        } else if (e.key === "Backspace" && kbdInput.value === "") {
+          send({ t: "key", key: "Backspace" });
+        }
+      });
+
+      document.getElementById("clearKbdBtn").addEventListener("click", () => {
+        kbdInput.value = "";
+        prevText = "";
+        kbdInput.focus();
+      });
+
+      document.querySelectorAll(".qkey[data-key]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.key;
+          const mods = btn.dataset.mods ? btn.dataset.mods.split(",") : [];
+          send({ t: "key", key, mods });
+        });
+      });
+
+      connect();
+    })();
+  </script>
+</body>
+</html>
