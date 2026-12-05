@@ -47,9 +47,11 @@
 | **Drag** button | Toggle drag lock |
 | **2-finger tap** | Right click |
 | **2-finger drag** | Scroll (vertical & horizontal) |
+| **3-finger swipe L/R** | Switch open windows (`Alt+Tab`) or virtual desktops (`Ctrl+Win+←/→`) |
+| **3-finger swipe Up / Down** | Task View (`Win+Tab`) / Show Desktop (`Win+D`) |
 | **Left / Mid / Right** buttons | Press, hold, or click mouse buttons |
-| **Keyboard** button | Type from your phone + special/media keys |
-| **⚙ Settings** | Adjust cursor speed, scroll speed, and natural scroll |
+| **Keyboard** button | Type from your phone + sticky `Ctrl`/`Alt` & quick keys |
+| **⚙ Settings** | Cursor speed, scroll speed, natural scroll, and 3-finger L/R mode |
 
 ## CLI Options
 

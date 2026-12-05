@@ -181,6 +181,8 @@ class TouchpadHandler(http.server.BaseHTTPRequestHandler):
         # Accumulate sub-pixel deltas so slow finger movement stays smooth
         rem_x = 0.0
         rem_y = 0.0
+        held_keys: set[str] = set()
+        held_buttons: set[str] = set()
 
         try:
             while True:
@@ -216,6 +218,10 @@ class TouchpadHandler(http.server.BaseHTTPRequestHandler):
                 elif t == "click":
                     btn = str(msg.get("btn", "left"))
                     act = str(msg.get("act", "click"))
+                    if act == "down":
+                        held_buttons.add(btn)
+                    elif act == "up":
+                        held_buttons.discard(btn)
                     input_win32.mouse_button(btn, act)
                 elif t == "scroll":
                     dx = int(msg.get("dx", 0))
@@ -230,11 +236,25 @@ class TouchpadHandler(http.server.BaseHTTPRequestHandler):
                     if not isinstance(mods, list):
                         mods = []
                     input_win32.press_key(key, [str(m) for m in mods])
+                elif t == "keydown":
+                    key = str(msg.get("key", ""))
+                    if key:
+                        held_keys.add(key)
+                        input_win32.key_down(key)
+                elif t == "keyup":
+                    key = str(msg.get("key", ""))
+                    if key:
+                        held_keys.discard(key)
+                        input_win32.key_up(key)
                 elif t == "ping":
                     ws_send_frame(sock, 0x1, b'{"t":"pong"}')
         except (ConnectionResetError, BrokenPipeError, OSError):
             pass
         finally:
+            for k in list(held_keys):
+                input_win32.key_up(k)
+            for b in list(held_buttons):
+                input_win32.mouse_button(b, "up")
             print(f"[-] Phone disconnected ({client_ip})")
 
 

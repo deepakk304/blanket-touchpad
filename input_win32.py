@@ -188,14 +188,36 @@ def send_text(text: str) -> None:
     _send_inputs(*inputs)
 
 
-def press_key(key_name: str, modifiers: list[str] | None = None) -> None:
-    """Press and release a named key, optionally with modifiers (e.g. ['Control'])."""
+def _resolve_vk(key_name: str) -> int | None:
     vk = VK_MAP.get(key_name)
     if vk is None and len(key_name) == 1:
-        # Handle single ASCII letter/digit with modifiers (e.g., Ctrl+C, Alt+Tab)
         ch = key_name.upper()
         if "A" <= ch <= "Z" or "0" <= ch <= "9":
             vk = ord(ch)
+    return vk
+
+
+def key_down(key_name: str) -> None:
+    """Press and hold a key."""
+    vk = _resolve_vk(key_name)
+    if vk is None:
+        return
+    ext = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
+    _send_inputs(_key_input(vk=vk, flags=ext))
+
+
+def key_up(key_name: str) -> None:
+    """Release a held key."""
+    vk = _resolve_vk(key_name)
+    if vk is None:
+        return
+    ext = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
+    _send_inputs(_key_input(vk=vk, flags=ext | KEYEVENTF_KEYUP))
+
+
+def press_key(key_name: str, modifiers: list[str] | None = None) -> None:
+    """Press and release a named key, optionally with modifiers (e.g. ['Control'])."""
+    vk = _resolve_vk(key_name)
     if vk is None:
         return
 

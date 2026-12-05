@@ -180,6 +180,21 @@
       cursor: pointer;
     }
     .qkey:active { background: var(--accent); border-color: var(--accent); }
+    .qkey.active {
+      background: var(--accent-glow);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .setting-row select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 12px;
+      outline: none;
+    }
 
     /* Touchpad */
     .pad-wrap {
@@ -331,6 +346,13 @@
         <span>Natural Scroll (Invert)</span>
         <input type="checkbox" id="invertScroll" />
       </div>
+      <div class="setting-row">
+        <span>3-Finger Swipe L/R</span>
+        <select id="threeFingerMode">
+          <option value="windows">Switch Windows (Alt+Tab)</option>
+          <option value="desktops">Switch Desktops (Ctrl+Win+←/→)</option>
+        </select>
+      </div>
     </div>
 
     <div class="kbd-panel" id="kbdPanel">
@@ -339,10 +361,13 @@
         <button class="qkey" id="clearKbdBtn" type="button">Clear</button>
       </div>
       <div class="quick-keys">
+        <button class="qkey" id="modCtrlBtn" type="button">Ctrl</button>
+        <button class="qkey" id="modAltBtn" type="button">Alt</button>
         <button class="qkey" data-key="Escape">Esc</button>
         <button class="qkey" data-key="Tab">Tab</button>
         <button class="qkey" data-key="Enter">Enter</button>
         <button class="qkey" data-key="Backspace">⌫</button>
+        <button class="qkey" data-key="Delete">Del</button>
         <button class="qkey" data-key="Meta">Win</button>
         <button class="qkey" data-key="Tab" data-mods="Alt">Alt+Tab</button>
         <button class="qkey" data-key="ArrowLeft">←</button>
@@ -358,9 +383,9 @@
 
     <div class="pad-wrap" id="pad">
       <div class="pad-hint">
-        1 finger: Move &amp; Tap to Click<br />
-        Double-tap &amp; hold: Drag<br />
-        2 fingers: Scroll &amp; Tap to Right-Click
+        1 finger: Move &amp; Tap to Click · Double-tap &amp; hold: Drag<br />
+        2 fingers: Scroll &amp; Tap to Right-Click<br />
+        3 fingers: Swipe L/R (Windows/Desktops) · Up (Task View) · Down (Desktop)
       </div>
     </div>
 
@@ -390,18 +415,21 @@
       let sensitivity = parseFloat(localStorage.getItem("bt_sens") || "1.8");
       let scrollSpeed = parseFloat(localStorage.getItem("bt_scroll") || "1.0");
       let invertScroll = localStorage.getItem("bt_invert") === "1";
+      let threeFingerMode = localStorage.getItem("bt_3f") || "windows";
 
       const sensRange = document.getElementById("sensRange");
       const sensVal = document.getElementById("sensVal");
       const scrollRange = document.getElementById("scrollRange");
       const scrollVal = document.getElementById("scrollVal");
       const invertEl = document.getElementById("invertScroll");
+      const threeFingerEl = document.getElementById("threeFingerMode");
 
       sensRange.value = sensitivity;
       sensVal.textContent = sensitivity.toFixed(1);
       scrollRange.value = scrollSpeed;
       scrollVal.textContent = scrollSpeed.toFixed(1);
       invertEl.checked = invertScroll;
+      threeFingerEl.value = threeFingerMode;
 
       sensRange.addEventListener("input", () => {
         sensitivity = parseFloat(sensRange.value);
@@ -416,6 +444,10 @@
       invertEl.addEventListener("change", () => {
         invertScroll = invertEl.checked;
         localStorage.setItem("bt_invert", invertScroll ? "1" : "0");
+      });
+      threeFingerEl.addEventListener("change", () => {
+        threeFingerMode = threeFingerEl.value;
+        localStorage.setItem("bt_3f", threeFingerMode);
       });
 
       // WebSocket connection
@@ -524,8 +556,8 @@
         setTimeout(() => el.remove(), 380);
       }
 
-      // Touchpad gesture tracking
-      let mode = "idle"; // 'one', 'two'
+      // Touchpad gesture tracking (using targetTouches so bottom mouse buttons don't interfere)
+      let mode = "idle"; // 'one', 'two', 'three'
       let startTime = 0;
       let lastTapTime = 0;
       let doubleTapDragging = false;
@@ -535,48 +567,93 @@
       let scrollAccX = 0;
       let scrollAccY = 0;
 
+      // 3-finger swipe state
+      let threeStart = null;
+      let threeLastStepX = 0;
+      let threeLastStepY = 0;
+      let threeAxis = null; // 'h' | 'v' | null
+      let threeTriggeredVert = false;
+      let threeAltHeld = false;
+
       function touchPos(t) {
         return { x: t.clientX, y: t.clientY };
       }
 
+      function avgTouches(touches, count) {
+        let sx = 0, sy = 0;
+        for (let i = 0; i < count; i++) {
+          sx += touches[i].clientX;
+          sy += touches[i].clientY;
+        }
+        return { x: sx / count, y: sy / count };
+      }
+
+      function releaseThreeAlt() {
+        if (threeAltHeld) {
+          threeAltHeld = false;
+          send({ t: "keyup", key: "Alt" });
+        }
+      }
+
       pad.addEventListener("touchstart", (e) => {
         e.preventDefault();
-        const n = e.touches.length;
+        const touches = e.targetTouches;
+        const n = touches.length;
         const now = performance.now();
 
         if (n === 1) {
           mode = "one";
           startTime = now;
           movedDist = 0;
-          prev1 = touchPos(e.touches[0]);
+          prev1 = touchPos(touches[0]);
 
           // Double-tap and hold to drag
-          if (!dragLocked && now - lastTapTime < 260) {
+          if (!dragLocked && now - lastTapTime < 320) {
             doubleTapDragging = true;
             pad.classList.add("dragging");
             send({ t: "click", btn: "left", act: "down" });
           }
         } else if (n === 2) {
+          if (doubleTapDragging) {
+            doubleTapDragging = false;
+            pad.classList.remove("dragging");
+            send({ t: "click", btn: "left", act: "up" });
+          }
           mode = "two";
           startTime = now;
           movedDist = 0;
-          prev1 = touchPos(e.touches[0]);
-          prev2 = touchPos(e.touches[1]);
+          prev1 = touchPos(touches[0]);
+          prev2 = touchPos(touches[1]);
           scrollAccX = 0;
           scrollAccY = 0;
+        } else if (n >= 3) {
+          if (doubleTapDragging) {
+            doubleTapDragging = false;
+            pad.classList.remove("dragging");
+            send({ t: "click", btn: "left", act: "up" });
+          }
+          mode = "three";
+          startTime = now;
+          movedDist = 0;
+          threeStart = avgTouches(touches, 3);
+          threeLastStepX = threeStart.x;
+          threeLastStepY = threeStart.y;
+          threeAxis = null;
+          threeTriggeredVert = false;
         }
       }, { passive: false });
 
       pad.addEventListener("touchmove", (e) => {
         e.preventDefault();
-        if (mode === "one" && e.touches.length === 1 && prev1) {
-          const cur = touchPos(e.touches[0]);
+        const touches = e.targetTouches;
+
+        if (mode === "one" && touches.length === 1 && prev1) {
+          const cur = touchPos(touches[0]);
           const dx = cur.x - prev1.x;
           const dy = cur.y - prev1.y;
           prev1 = cur;
           movedDist += Math.hypot(dx, dy);
 
-          // Subtle acceleration for fast swipes
           const speed = Math.hypot(dx, dy);
           const accel = 1 + Math.min(speed / 28, 1.4);
           send({
@@ -584,9 +661,9 @@
             dx: dx * sensitivity * accel,
             dy: dy * sensitivity * accel,
           });
-        } else if (mode === "two" && e.touches.length === 2 && prev1 && prev2) {
-          const c1 = touchPos(e.touches[0]);
-          const c2 = touchPos(e.touches[1]);
+        } else if (mode === "two" && touches.length === 2 && prev1 && prev2) {
+          const c1 = touchPos(touches[0]);
+          const c2 = touchPos(touches[1]);
           const avgDx = ((c1.x - prev1.x) + (c2.x - prev2.x)) / 2;
           const avgDy = ((c1.y - prev1.y) + (c2.y - prev2.y)) / 2;
           prev1 = c1;
@@ -604,15 +681,90 @@
             scrollAccY -= sy;
             send({ t: "scroll", dx: sx, dy: sy });
           }
+        } else if (mode === "three" && touches.length >= 2 && threeStart) {
+          const cur = avgTouches(touches, Math.min(touches.length, 3));
+          const totalDx = cur.x - threeStart.x;
+          const totalDy = cur.y - threeStart.y;
+          movedDist = Math.max(movedDist, Math.hypot(totalDx, totalDy));
+
+          // Decide primary axis once movement passes 34px
+          if (!threeAxis) {
+            if (Math.abs(totalDy) >= 34 && Math.abs(totalDy) >= Math.abs(totalDx)) {
+              threeAxis = "v";
+            } else if (Math.abs(totalDx) >= 34 && Math.abs(totalDx) > Math.abs(totalDy)) {
+              threeAxis = "h";
+            } else {
+              return;
+            }
+          }
+
+          if (threeAxis === "v") {
+            // Vertical 3-finger swipe: Up = Task View (Win+Tab), Down = Show Desktop (Win+D)
+            if (!threeTriggeredVert && Math.abs(totalDy) >= 36) {
+              threeTriggeredVert = true;
+              if (totalDy < 0) {
+                send({ t: "key", key: "Tab", mods: ["Meta"] });
+              } else {
+                send({ t: "key", key: "d", mods: ["Meta"] });
+              }
+              if (navigator.vibrate) navigator.vibrate(15);
+            }
+            return;
+          }
+
+          // Horizontal 3-finger swipe (threeAxis === "h")
+          if (threeFingerMode === "windows") {
+            if (!threeAltHeld) {
+              threeAltHeld = true;
+              send({ t: "keydown", key: "Alt" });
+              send({ t: "key", key: "Tab", mods: totalDx < 0 ? ["Shift"] : [] });
+              threeLastStepX = cur.x;
+              threeLastStepY = cur.y;
+              if (navigator.vibrate) navigator.vibrate(12);
+            } else {
+              const stepDx = cur.x - threeLastStepX;
+              const stepDy = cur.y - threeLastStepY;
+              if (Math.abs(stepDx) >= 52) {
+                send({ t: "key", key: "Tab", mods: stepDx < 0 ? ["Shift"] : [] });
+                threeLastStepX = cur.x;
+                if (navigator.vibrate) navigator.vibrate(8);
+              }
+              if (Math.abs(stepDy) >= 48) {
+                send({ t: "key", key: stepDy > 0 ? "ArrowDown" : "ArrowUp" });
+                threeLastStepY = cur.y;
+                if (navigator.vibrate) navigator.vibrate(8);
+              }
+            }
+          } else {
+            // Virtual desktops mode: Ctrl + Win + Left/Right
+            const stepDx = cur.x - threeLastStepX;
+            if (Math.abs(stepDx) >= 55) {
+              const arrow = stepDx < 0 ? "ArrowRight" : "ArrowLeft";
+              send({ t: "key", key: arrow, mods: ["Control", "Meta"] });
+              threeLastStepX = cur.x;
+              if (navigator.vibrate) navigator.vibrate(12);
+            }
+          }
         }
       }, { passive: false });
 
       pad.addEventListener("touchend", (e) => {
         e.preventDefault();
+        const touches = e.targetTouches;
         const now = performance.now();
         const elapsed = now - startTime;
 
-        if (doubleTapDragging && e.touches.length === 0) {
+        if (mode === "three") {
+          if (touches.length === 0) {
+            releaseThreeAlt();
+            mode = "idle";
+            threeStart = null;
+            threeAxis = null;
+          }
+          return;
+        }
+
+        if (doubleTapDragging && touches.length === 0) {
           doubleTapDragging = false;
           pad.classList.remove("dragging");
           send({ t: "click", btn: "left", act: "up" });
@@ -620,11 +772,13 @@
           return;
         }
 
-        if (e.touches.length === 0) {
+        if (touches.length === 0) {
           if (mode === "one" && elapsed < 220 && movedDist < 10) {
-            send({ t: "click", btn: "left", act: "click" });
-            if (prev1) showRipple(prev1.x, prev1.y);
-            lastTapTime = now;
+            if (!dragLocked) {
+              send({ t: "click", btn: "left", act: "click" });
+              if (prev1) showRipple(prev1.x, prev1.y);
+              lastTapTime = now;
+            }
           } else if (mode === "two" && elapsed < 260 && movedDist < 14) {
             send({ t: "click", btn: "right", act: "click" });
             if (prev1) showRipple(prev1.x, prev1.y);
@@ -632,14 +786,15 @@
           mode = "idle";
           prev1 = null;
           prev2 = null;
-        } else if (e.touches.length === 1 && mode === "two") {
+        } else if (touches.length === 1 && mode === "two") {
           mode = "one";
-          prev1 = touchPos(e.touches[0]);
+          prev1 = touchPos(touches[0]);
           prev2 = null;
         }
       }, { passive: false });
 
       pad.addEventListener("touchcancel", () => {
+        releaseThreeAlt();
         if (doubleTapDragging) {
           doubleTapDragging = false;
           pad.classList.remove("dragging");
@@ -670,11 +825,62 @@
       bindMouseButton(document.getElementById("btnMiddle"), "middle");
       bindMouseButton(document.getElementById("btnRight"), "right");
 
-      // Keyboard input handling (works reliably with mobile IMEs)
+      // Sticky modifier keys (Ctrl, Alt)
+      let ctrlActive = false;
+      let altActive = false;
+      const modCtrlBtn = document.getElementById("modCtrlBtn");
+      const modAltBtn = document.getElementById("modAltBtn");
+
+      function updateModButtons() {
+        modCtrlBtn.classList.toggle("active", ctrlActive);
+        modAltBtn.classList.toggle("active", altActive);
+      }
+
+      function consumeActiveMods(extraMods = []) {
+        const mods = [...extraMods];
+        if (ctrlActive && !mods.includes("Control")) mods.push("Control");
+        if (altActive && !mods.includes("Alt")) mods.push("Alt");
+        if (ctrlActive || altActive) {
+          ctrlActive = false;
+          altActive = false;
+          updateModButtons();
+        }
+        return mods;
+      }
+
+      modCtrlBtn.addEventListener("mousedown", (e) => e.preventDefault());
+      modCtrlBtn.addEventListener("click", () => {
+        ctrlActive = !ctrlActive;
+        updateModButtons();
+      });
+
+      modAltBtn.addEventListener("mousedown", (e) => e.preventDefault());
+      modAltBtn.addEventListener("click", () => {
+        altActive = !altActive;
+        updateModButtons();
+      });
+
+      // Keyboard input handling (works reliably with mobile IMEs + sticky Ctrl/Alt)
       let prevText = "";
+      let handledBeforeInput = false;
+
+      kbdInput.addEventListener("beforeinput", (e) => {
+        handledBeforeInput = false;
+        if (e.inputType === "deleteContentBackward" && kbdInput.value === "") {
+          e.preventDefault();
+          handledBeforeInput = true;
+          send({ t: "key", key: "Backspace", mods: consumeActiveMods() });
+        } else if (e.inputType === "insertLineBreak") {
+          e.preventDefault();
+          handledBeforeInput = true;
+          send({ t: "key", key: "Enter", mods: consumeActiveMods() });
+          kbdInput.value = "";
+          prevText = "";
+        }
+      });
+
       kbdInput.addEventListener("input", () => {
         const cur = kbdInput.value;
-        // Find common prefix
         let i = 0;
         while (i < prevText.length && i < cur.length && prevText[i] === cur[i]) {
           i++;
@@ -682,25 +888,34 @@
         const deleted = prevText.length - i;
         const added = cur.slice(i);
         for (let d = 0; d < deleted; d++) {
-          send({ t: "key", key: "Backspace" });
+          send({ t: "key", key: "Backspace", mods: consumeActiveMods() });
         }
         if (added) {
-          send({ t: "text", text: added });
+          if (ctrlActive || altActive) {
+            const mods = consumeActiveMods();
+            for (const ch of added) {
+              send({ t: "key", key: ch, mods });
+            }
+          } else {
+            send({ t: "text", text: added });
+          }
         }
         prevText = cur;
       });
 
       kbdInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
+        if (e.key === "Enter" && !handledBeforeInput) {
           e.preventDefault();
-          send({ t: "key", key: "Enter" });
+          send({ t: "key", key: "Enter", mods: consumeActiveMods() });
           kbdInput.value = "";
           prevText = "";
-        } else if (e.key === "Backspace" && kbdInput.value === "") {
-          send({ t: "key", key: "Backspace" });
+        } else if (e.key === "Backspace" && kbdInput.value === "" && !handledBeforeInput) {
+          send({ t: "key", key: "Backspace", mods: consumeActiveMods() });
         }
+        handledBeforeInput = false;
       });
 
+      document.getElementById("clearKbdBtn").addEventListener("mousedown", (e) => e.preventDefault());
       document.getElementById("clearKbdBtn").addEventListener("click", () => {
         kbdInput.value = "";
         prevText = "";
@@ -708,10 +923,11 @@
       });
 
       document.querySelectorAll(".qkey[data-key]").forEach((btn) => {
+        btn.addEventListener("mousedown", (e) => e.preventDefault());
         btn.addEventListener("click", () => {
           const key = btn.dataset.key;
-          const mods = btn.dataset.mods ? btn.dataset.mods.split(",") : [];
-          send({ t: "key", key, mods });
+          const baseMods = btn.dataset.mods ? btn.dataset.mods.split(",") : [];
+          send({ t: "key", key, mods: consumeActiveMods(baseMods) });
         });
       });
 
